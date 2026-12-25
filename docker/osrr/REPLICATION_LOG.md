@@ -227,3 +227,26 @@ docker run --rm --cpus=3 -v <data>:/data:ro -v <out>:/out osrr/v4rl-ucy__covins:
 - In all six failed five-agent runs the log of agent 0 has the quoted "not permitted, exiting" message. The comment in `config_comm.yaml` says that the 2 s limit was enough for the authors; our runs had 3 shared CPUs, so this may be a limit of our setup.
 - OpenVINS setting: `openvins_euroc_agent.launch` subscribes to `/ov_msckf/odomimu`, and the comment in the configuration says "1 if Odometry is published in IMU frame". The value there is 0, so 1 looks right for this topic.
 - Not computed again: the loop errors of Table I, the times and the traffic.
+
+## Test of this branch (2026-12-25)
+
+- **Files**: the demo files moved to `docker/osrr/`, because the repository has its own `docker/` folder. `EuRoC_openvins_imu.yaml` is now made in the Dockerfile from the authors' file, with one value changed. `run_demo.sh` was rewritten: it can run the six rows of the pass criterion, with the same limits. `FULL=1` runs all rows and its exit code covers the three rows that worked before (ORB-SLAM3 MH01-03 and V101-103, VINS MH01-03); `STRICT=1` asks for all six.
+- **Build**: `docker/osrr/Dockerfile` was built from a fresh clone of this branch without the build cache (28 minutes, 3 jobs, slow network). The image of the authors' `docker/Dockerfile` was the one built on 2026-12-23 from the same commit; it was not built again.
+- **Default demo**: PASS, three agents merged, 55 loops, joint RMSE 0.0463 m (7 minutes; system load 7 at the start and 13 at the end, shared with other jobs).
+- **`STRICT=1`**, all rows once with the documented bag starts, 40 minutes, exit code 1 (system load 4 to 28):
+
+| Row | Joint RMSE Sim(3) (m) | Limit (m) | |
+| --- | --- | --- | --- |
+| ORB-SLAM3, MH01-03 | 0.0778 | 0.060 | **FAIL** |
+| ORB-SLAM3, V101-103 | 0.0413 | 0.1005 | PASS |
+| VINS, MH01-03 | 0.0557 | 0.1215 | PASS |
+| ORB-SLAM3, MH01-05, all start together | agent 0 stopped (gap of 2.85 s) | 0.096 | **FAIL** |
+| VINS, MH01-05, entire bags | 0.0788 | 0.1425 | PASS |
+| VINS, V101-103, entire bags | 1.8037 (V102 diverged) | 0.135 | **FAIL** |
+
+The six runs that we now have of ORB-SLAM3 on MH01-03 with COVINS-G are between 0.041 and 0.078 m (mean 0.052 m). VINS on MH01-05 did not diverge this time, so with entire bags MH05 diverged in 1 of 2 runs with five agents. These runs are not in the tables above.
+
+- **Joint errors**: all saved trajectories were evaluated again with evo 1.38.0 (`evo_ape euroc ... -vas` and `-va`). All values of the tables agree, after rounding.
+- **OpenVINS configuration**: MH01-03 with OpenVINS, VINS and ORB-SLAM3, one run with the authors' value `odom_in_imu_frame: 0`: 0.601 m. With 1: 0.050 and 0.052 m before. In the new image one run with 1 failed (the back-end stopped after a map reset of ORB-SLAM3, as in issues #49 and #54, while the computer was busy and 230 of 600 images were dropped), and the second one gave 0.050 m. OpenVINS v2.6.2 publishes the state of the IMU on `odomimu` (`ROS1Visualizer.cpp`, `child_frame_id = "imu"`), and the wrapper multiplies by the camera extrinsics when the value is 0 (`frontend_wrapper.cpp`, line 220).
+- **`vins_msgs`**: in a second workspace on top of COVINS the unmodified package `vins` fails, and with `vins_msgs` in its `find_package` it builds without `CPLUS_INCLUDE_PATH`. With the Ceres and OpenCV wrapper packages in the same workspace and a merged devel space it builds unmodified; with a linked devel space it does not (wrappers replaced by stubs). The authors' own VINS Docker image was not built.
+- **Network traffic**: in issue #46 the authors explain that they added up the sizes of the messages, one for each keyframe. Table III above counts all TCP bytes that the server receives, with the map points. The two numbers are not the same measurement.
